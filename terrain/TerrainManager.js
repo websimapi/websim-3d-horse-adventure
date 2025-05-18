@@ -324,6 +324,122 @@ export class TerrainManager {
         }
     }
 
+    createTerrainPrompt(chunkX, chunkZ, biome) {
+        // Base prompt for a top-down grayscale heightmap where white is high and black is low
+        let basePrompt = "Create a top-down grayscale heightmap for terrain where white represents high elevation and black represents low elevation. ";
+        
+        // Add specific details based on biome
+        let biomeDetails = "";
+        let features = "";
+        
+        // Use chunk coordinates as a seed for variety
+        const seed = chunkX * 1000 + chunkZ;
+        const random = new Math.seedrandom(seed.toString());
+        
+        // Customize based on biome type
+        switch(biome.toLowerCase()) {
+            case 'ocean':
+                biomeDetails = "This is an ocean biome with mostly deep water (dark) and some shallower areas (slightly lighter). ";
+                features = "Include some underwater trenches, seamounts, and gentle underwater hills. " + 
+                           "The water should be mostly deep (very dark) with gradual transitions to shallow areas near possible land.";
+                break;
+                
+            case 'beach':
+                biomeDetails = "This is a coastal beach biome transitioning from water to sand. ";
+                features = "Feature a smooth transition from water (dark) to beach (medium gray) with some sand dunes and small coastal features. " + 
+                          "Add some small coastal cliffs, tide pools, or sandbars for variation.";
+                break;
+                
+            case 'plains':
+                biomeDetails = "This is a plains biome with mostly flat to gently rolling terrain. ";
+                if (random() > 0.7) {
+                    features = "Include some small hills, shallow valleys, and occasional low plateaus. " + 
+                              "The terrain should be predominantly flat (medium gray) with subtle height variations.";
+                } else {
+                    features = "Create gentle rolling hills with some flat areas and occasional dry riverbeds. " + 
+                              "Add some minor elevation changes throughout to break up the flatness.";
+                }
+                break;
+                
+            case 'forest':
+                biomeDetails = "This is a forest biome with varied terrain supporting dense tree growth. ";
+                if (random() > 0.5) {
+                    features = "Include rolling hills, small valleys, and clearings. " + 
+                              "Create enough height variation to suggest a vibrant forest ecosystem with paths and streams.";
+                } else {
+                    features = "Design terrain with forested ridges, sheltered valleys, and occasional clearings. " + 
+                              "Add some gentle slopes and plateaus where forest growth might be thickest.";
+                }
+                break;
+                
+            case 'hills':
+                biomeDetails = "This is a hilly biome with significant terrain variation. ";
+                features = "Create prominent hills and valleys with varied elevations. " + 
+                          "Include some steeper slopes, plateaus, and winding valleys between the hills. " + 
+                          "The terrain should have significant contrast between high and low areas.";
+                break;
+                
+            case 'mountains':
+                biomeDetails = "This is a mountain biome with dramatic elevation changes. ";
+                if (random() > 0.3) {
+                    features = "Create jagged mountain peaks, steep valleys, and dramatic cliffs. " + 
+                              "Include mountain ridges, high plateaus, and sharp elevation contrasts.";
+                } else {
+                    features = "Design a mountain range with multiple peaks, steep slopes, and alpine valleys. " + 
+                              "Add some high plateaus, mountain lakes, and possible snow-capped summits (very bright).";
+                }
+                break;
+                
+            case 'snow':
+                biomeDetails = "This is a snowy biome with high-elevation frozen terrain. ";
+                features = "Create snow-covered mountains, frozen plateaus, and ice formations. " + 
+                          "The terrain should be predominantly high elevation (bright) with some dramatic glacier valleys and snow drifts.";
+                break;
+                
+            default:
+                // Generic terrain if biome is not recognized
+                biomeDetails = "Create varied terrain with mixed features. ";
+                features = "Include a mix of flat areas, hills, and some higher elevation points. " + 
+                          "Create natural-looking terrain with organic shapes and varied elevation.";
+        }
+        
+        // Add variety based on chunk coordinates
+        const varietyFeatures = [];
+        
+        // Add rivers sometimes
+        if (random() > 0.7) {
+            varietyFeatures.push("winding river valley");
+        }
+        
+        // Add cliff features sometimes
+        if (random() > 0.8) {
+            varietyFeatures.push("dramatic cliff face");
+        }
+        
+        // Add crater or special depression sometimes
+        if (random() > 0.9) {
+            varietyFeatures.push("circular depression or crater");
+        }
+        
+        // Add plateaus sometimes
+        if (random() > 0.75) {
+            varietyFeatures.push("flat-topped plateau");
+        }
+        
+        // Add variety features to the prompt if any were selected
+        let varietyPrompt = "";
+        if (varietyFeatures.length > 0) {
+            varietyPrompt = "Also include a " + varietyFeatures.join(" and a ") + " somewhere in the terrain. ";
+        }
+        
+        // Final prompt assembly
+        const finalPrompt = basePrompt + biomeDetails + features + varietyPrompt + 
+                           "Ensure natural, realistic terrain patterns with good contrast between elevations. " +
+                           "The heightmap should be seamless and tileable at its edges.";
+        
+        return finalPrompt;
+    }
+
     async generateHeightmapWithNeighbors(chunkX, chunkZ, neighboringChunks) {
         // Generate a heightmap that is coherent with its neighbors
         try {
@@ -644,6 +760,4 @@ export class TerrainManager {
             totalNeighbors
         };
     }
-
-    // ... existing code ...
 }
