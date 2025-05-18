@@ -49,8 +49,11 @@ class Game {
             this.audioManager = new AudioManager();
 
             console.log("Initializing terrain manager...");
-            // Initialize terrain manager
+            // Initialize terrain manager with enhanced generation capabilities
             this.terrainManager = new TerrainManager(this.scene);
+            
+            // Setup feature visibility toggle
+            this.setupFeatureVisibilityToggle();
             
             console.log("Initializing chunk manager...");
             // Initialize chunk manager
@@ -83,7 +86,7 @@ class Game {
             document.getElementById('loading').innerText = "Error loading game. Please refresh the page.";
         }
     }
-
+    
     setupLighting() {
         // Ambient light
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
@@ -110,7 +113,7 @@ class Game {
         const hemisphereLight = new THREE.HemisphereLight(0x87CEEB, 0x567d46, 0.6);
         this.scene.add(hemisphereLight);
     }
-
+    
     setupEventListeners() {
         // Handle window resize
         window.addEventListener('resize', () => {
@@ -137,6 +140,107 @@ class Game {
             }
         });
     }
+    
+    setupFeatureVisibilityToggle() {
+        // Create a button to toggle terrain features visibility
+        const toggleButton = document.createElement('button');
+        toggleButton.id = 'terrain-features-toggle';
+        toggleButton.textContent = 'Show Terrain Features';
+        toggleButton.style.position = 'absolute';
+        toggleButton.style.top = '50px';
+        toggleButton.style.right = '10px';
+        toggleButton.style.padding = '5px 10px';
+        toggleButton.style.backgroundColor = '#333';
+        toggleButton.style.color = 'white';
+        toggleButton.style.border = 'none';
+        toggleButton.style.borderRadius = '4px';
+        toggleButton.style.cursor = 'pointer';
+        toggleButton.style.zIndex = '100';
+        document.body.appendChild(toggleButton);
+        
+        // Create a container for feature markers
+        this.featureMarkers = new THREE.Group();
+        this.scene.add(this.featureMarkers);
+        this.showFeatures = false;
+        
+        // Add event listener
+        toggleButton.addEventListener('click', () => {
+            this.showFeatures = !this.showFeatures;
+            toggleButton.textContent = this.showFeatures ? 'Hide Terrain Features' : 'Show Terrain Features';
+            this.updateFeatureMarkers();
+        });
+    }
+    
+    updateFeatureMarkers() {
+        // Clear existing markers
+        while (this.featureMarkers.children.length > 0) {
+            const marker = this.featureMarkers.children[0];
+            this.featureMarkers.remove(marker);
+            if (marker.geometry) marker.geometry.dispose();
+            if (marker.material) marker.material.dispose();
+        }
+        
+        if (!this.showFeatures) return;
+        
+        // Get all loaded chunks
+        for (const [chunkKey, chunkData] of this.chunkManager.loadedChunks.entries()) {
+            if (!chunkData.heightmapData || !chunkData.heightmapData.features) continue;
+            
+            const features = chunkData.heightmapData.features;
+            const chunkX = chunkData.chunkX;
+            const chunkZ = chunkData.chunkZ;
+            
+            // Calculate chunk center position
+            const centerX = chunkX * this.chunkManager.chunkSize + this.chunkManager.chunkSize / 2;
+            const centerZ = chunkZ * this.chunkManager.chunkSize + this.chunkManager.chunkSize / 2;
+            
+            // Find the height at the center
+            const centerY = this.chunkManager.getTerrainHeightAt(centerX, centerZ) + 10; // 10 units above terrain
+            
+            // Create a text sprite for the chunk's features
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 128;
+            const context = canvas.getContext('2d');
+            
+            // Draw background
+            context.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw border
+            context.strokeStyle = 'white';
+            context.lineWidth = 2;
+            context.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
+            
+            // Draw chunk info
+            context.fillStyle = 'white';
+            context.font = '16px Arial';
+            context.fillText(`Chunk [${chunkX}, ${chunkZ}]`, 10, 20);
+            context.fillText(`Biome: ${chunkData.heightmapData.biome || 'Unknown'}`, 10, 40);
+            
+            // Draw features
+            context.fillText('Features:', 10, 60);
+            let y = 80;
+            for (let i = 0; i < features.length && i < 3; i++) {
+                context.fillText(`• ${features[i]}`, 20, y);
+                y += 20;
+            }
+            
+            // Create texture from canvas
+            const texture = new THREE.CanvasTexture(canvas);
+            
+            // Create sprite material
+            const material = new THREE.SpriteMaterial({ map: texture });
+            
+            // Create sprite
+            const sprite = new THREE.Sprite(material);
+            sprite.scale.set(25, 12.5, 1);
+            sprite.position.set(centerX, centerY, centerZ);
+            
+            // Add to feature markers group
+            this.featureMarkers.add(sprite);
+        }
+    }
 
     animate() {
         requestAnimationFrame(this.animate.bind(this));
@@ -156,6 +260,8 @@ class Game {
             // Get current terrain information
             let biome = 'Plains';
             let terrainHeight = 0;
+            let terrainFeatures = [];
+            let traversability = 'moderate';
             
             if (this.chunkManager) {
                 // Get terrain height
@@ -169,19 +275,32 @@ class Game {
                 const chunkKey = this.chunkManager.getChunkKeyFromIndices(chunkX, chunkZ);
                 const chunk = this.chunkManager.loadedChunks.get(chunkKey);
                 
-                if (chunk && chunk.heightmapData && chunk.heightmapData.biome) {
-                    biome = chunk.heightmapData.biome;
-                } else {
-                    // Determine biome based on height if not available from heightmap
-                    const normalizedHeight = terrainHeight / this.terrainManager.terrainMaxHeight;
+                if (chunk && chunk.heightmapData) {
+                    // Get biome information
+                    if (chunk.heightmapData.biome) {
+                        biome = chunk.heightmapData.biome;
+                    } else {
+                        // Determine biome based on height if not available from heightmap
+                        const normalizedHeight = terrainHeight / this.terrainManager.terrainMaxHeight;
+                        
+                        if (normalizedHeight < 0.1) biome = 'Ocean';
+                        else if (normalizedHeight < 0.15) biome = 'Beach';
+                        else if (normalizedHeight < 0.3) biome = 'Plains';
+                        else if (normalizedHeight < 0.5) biome = 'Forest';
+                        else if (normalizedHeight < 0.7) biome = 'Hills';
+                        else if (normalizedHeight < 0.85) biome = 'Mountains';
+                        else biome = 'Snow';
+                    }
                     
-                    if (normalizedHeight < 0.1) biome = 'Ocean';
-                    else if (normalizedHeight < 0.15) biome = 'Beach';
-                    else if (normalizedHeight < 0.3) biome = 'Plains';
-                    else if (normalizedHeight < 0.5) biome = 'Forest';
-                    else if (normalizedHeight < 0.7) biome = 'Hills';
-                    else if (normalizedHeight < 0.85) biome = 'Mountains';
-                    else biome = 'Snow';
+                    // Get terrain features
+                    if (chunk.heightmapData.features) {
+                        terrainFeatures = chunk.heightmapData.features;
+                    }
+                    
+                    // Get traversability
+                    if (chunk.heightmapData.traversability) {
+                        traversability = chunk.heightmapData.traversability;
+                    }
                 }
             }
             
@@ -190,7 +309,9 @@ class Game {
                 this.uiManager.update({
                     speed: this.horseController.speed,
                     biome: biome,
-                    height: terrainHeight
+                    height: terrainHeight,
+                    features: terrainFeatures,
+                    traversability: traversability
                 });
             }
         }
@@ -198,6 +319,14 @@ class Game {
         // Update chunk manager
         if (this.chunkManager && this.horseController) {
             this.chunkManager.update(this.horseController.position);
+            
+            // Update feature markers if enabled
+            if (this.showFeatures) {
+                // Only update markers occasionally for performance
+                if (Math.random() < 0.01) { // ~1% chance each frame
+                    this.updateFeatureMarkers();
+                }
+            }
         }
         
         // Update debug interface

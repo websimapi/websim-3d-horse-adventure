@@ -310,6 +310,21 @@ export class TerrainTestUI {
 
     async generateTestChunk() {
         try {
+            // Update the UI to show processing
+            document.getElementById('generate-test-chunk').textContent = 'Generating...';
+            document.getElementById('generate-test-chunk').disabled = true;
+            document.getElementById('test-analysis').textContent = 'Generating terrain...';
+
+            // Clear previous preview if any
+            if (this.testChunkMesh) {
+                this.scene.remove(this.testChunkMesh);
+                this.testChunkMesh.geometry.dispose();
+                this.testChunkMesh = null;
+            }
+
+            // Clear canvas
+            this.heightmapContext.clearRect(0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
+
             // Save original terrain manager settings
             const originalUseAI = this.terrainManager.useAIHeightmaps;
             const originalScale = this.terrainManager.terrainScale;
@@ -321,16 +336,39 @@ export class TerrainTestUI {
             // Create mock neighboring chunks with the selected biomes
             const neighboringChunks = this.createMockNeighbors();
 
+            // Display message about the process
+            document.getElementById('test-analysis').textContent = 
+                `Generating heightmap for ${this.testParams.biome} biome\n` + 
+                `Using AI: ${this.testParams.useAI}\n` + 
+                `Features: ${this.testParams.features.join(', ') || 'None'}\n\n` +
+                'Requesting heightmap from AI...';
+
             // Generate heightmap data
-            const heightmapData = await this.terrainManager.generateHeightmapForChunk(
-                this.currentTestChunk.x,
-                this.currentTestChunk.z,
-                neighboringChunks
-            );
+            let heightmapData;
+            if (Object.keys(neighboringChunks).length > 0) {
+                // Generate with neighbor awareness
+                heightmapData = await this.terrainManager.generateHeightmapWithNeighbors(
+                    this.currentTestChunk.x,
+                    this.currentTestChunk.z,
+                    neighboringChunks
+                );
+            } else {
+                // Generate standalone heightmap
+                heightmapData = await this.terrainManager.generateHeightmapWithLLM(
+                    this.currentTestChunk.x,
+                    this.currentTestChunk.z
+                );
+            }
+
+            // Update UI with progress
+            document.getElementById('test-analysis').textContent += '\nHeightmap generated, processing...';
 
             // Restore original settings
             this.terrainManager.useAIHeightmaps = originalUseAI;
             this.terrainManager.terrainScale = originalScale;
+
+            // Update UI with progress
+            document.getElementById('test-analysis').textContent += '\nProcessing complete. Displaying results...';
 
             // Display the heightmap
             this.displayHeightmap(heightmapData);
@@ -341,93 +379,15 @@ export class TerrainTestUI {
             // Update 3D preview
             this.update3DPreview(heightmapData);
 
+            // Reset button
+            document.getElementById('generate-test-chunk').textContent = 'Generate Terrain';
+            document.getElementById('generate-test-chunk').disabled = false;
+
         } catch (error) {
             console.error("Error generating test chunk:", error);
-            this.analysisOutput.textContent = "Error generating terrain: " + error.message;
-        }
-    }
-
-    createMockNeighbors() {
-        const neighboringChunks = {};
-
-        // Create mock neighbors with the selected biomes
-        const directions = [
-            { name: 'north', dx: 0, dz: -1 },
-            { name: 'south', dx: 0, dz: 1 },
-            { name: 'east', dx: 1, dz: 0 },
-            { name: 'west', dx: -1, dz: 0 }
-        ];
-
-        for (const direction of directions) {
-            const dirName = direction.name;
-            const biome = this.testParams.neighborBiomes[dirName];
-
-            neighboringChunks[dirName] = {
-                chunkX: this.currentTestChunk.x + direction.dx,
-                chunkZ: this.currentTestChunk.z + direction.dz,
-                heightmapData: {
-                    biome: biome,
-                    features: []
-                }
-            };
-        }
-
-        return neighboringChunks;
-    }
-
-    displayHeightmap(heightmapData) {
-        // Clear the canvas
-        this.heightmapContext.clearRect(0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
-
-        if (!heightmapData) {
-            return;
-        }
-
-        // If we have image data
-        if (heightmapData.data) {
-            // Create a temporary canvas to handle the data
-            const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = heightmapData.width;
-            tempCanvas.height = heightmapData.height;
-            const tempContext = tempCanvas.getContext('2d');
-
-            // Put the image data
-            tempContext.putImageData(heightmapData, 0, 0);
-
-            // Draw the image on our canvas, scaling it to fit
-            this.heightmapContext.drawImage(tempCanvas, 0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
-        } else if (heightmapData.heightValues) {
-            // Visualize height values
-            const heightValues = heightmapData.heightValues;
-            const gridSize = Math.sqrt(heightValues.length);
-
-            // Create a grayscale image from the height values
-            const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = gridSize;
-            tempCanvas.height = gridSize;
-            const tempContext = tempCanvas.getContext('2d');
-
-            const imageData = tempContext.createImageData(gridSize, gridSize);
-
-            for (let z = 0; z < gridSize; z++) {
-                for (let x = 0; x < gridSize; x++) {
-                    const idx = (z * gridSize + x);
-                    const pixelIdx = idx * 4;
-
-                    // Convert height to grayscale (0-255)
-                    const grayscale = Math.floor(heightValues[idx] * 255);
-
-                    imageData.data[pixelIdx] = grayscale;
-                    imageData.data[pixelIdx + 1] = grayscale;
-                    imageData.data[pixelIdx + 2] = grayscale;
-                    imageData.data[pixelIdx + 3] = 255; // Alpha
-                }
-            }
-
-            tempContext.putImageData(imageData, 0, 0);
-
-            // Draw the image on our canvas, scaling it to fit
-            this.heightmapContext.drawImage(tempCanvas, 0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
+            document.getElementById('test-analysis').textContent = "Error generating terrain: " + error.message;
+            document.getElementById('generate-test-chunk').textContent = 'Generate Terrain';
+            document.getElementById('generate-test-chunk').disabled = false;
         }
     }
 
@@ -439,18 +399,53 @@ export class TerrainTestUI {
 
         let analysisText = "";
 
+        // Add biome information
         analysisText += `Biome: ${heightmapData.biome || 'Unknown'}\n`;
 
+        // Add features
         if (heightmapData.features && heightmapData.features.length > 0) {
             analysisText += `Features: ${heightmapData.features.join(', ')}\n`;
         } else {
             analysisText += "Features: None\n";
         }
 
+        // Add traversability information
+        if (heightmapData.traversability) {
+            analysisText += `Traversability: ${heightmapData.traversability}\n`;
+        }
+
+        // Add statistical information if available
+        if (heightmapData.stats) {
+            analysisText += "\nStatistics:\n";
+            if (heightmapData.stats.average !== undefined) 
+                analysisText += `Average Height: ${heightmapData.stats.average.toFixed(2)}\n`;
+            if (heightmapData.stats.min !== undefined && heightmapData.stats.max !== undefined) 
+                analysisText += `Height Range: ${heightmapData.stats.min.toFixed(2)} - ${heightmapData.stats.max.toFixed(2)}\n`;
+            if (heightmapData.stats.variance !== undefined) 
+                analysisText += `Variance: ${heightmapData.stats.variance.toFixed(4)}\n`;
+            if (heightmapData.stats.flatness !== undefined) 
+                analysisText += `Flatness: ${(heightmapData.stats.flatness * 100).toFixed(1)}%\n`;
+            if (heightmapData.stats.averageSlope !== undefined) 
+                analysisText += `Average Slope: ${heightmapData.stats.averageSlope.toFixed(3)}\n`;
+        }
+
+        // Add neighbor context if available
+        if (heightmapData.neighborContext) {
+            analysisText += "\nNeighbor Context:\n";
+            if (heightmapData.neighborContext.dominantBiome) {
+                analysisText += `Dominant Neighbor Biome: ${heightmapData.neighborContext.dominantBiome}\n`;
+            } else {
+                analysisText += `No dominant neighbor biome\n`;
+            }
+
+            if (heightmapData.neighborContext.commonFeatures && heightmapData.neighborContext.commonFeatures.length > 0) {
+                analysisText += `Common Neighbor Features: ${heightmapData.neighborContext.commonFeatures.join(', ')}\n`;
+            }
+        }
+
+        // Add LLM analysis if available
         if (heightmapData.analysisText) {
-            analysisText += "\nAnalysis:\n" + heightmapData.analysisText;
-        } else if (heightmapData.predictionText) {
-            analysisText += "\nPrediction:\n" + heightmapData.predictionText;
+            analysisText += "\nAI Analysis:\n" + heightmapData.analysisText;
         }
 
         this.analysisOutput.textContent = analysisText;
@@ -466,7 +461,7 @@ export class TerrainTestUI {
 
         if (!heightmapData) return;
 
-        // Create a new terrain mesh
+        // Create a new terrain mesh with more detail
         const geometry = new THREE.PlaneGeometry(
             64, // width
             64, // height
@@ -494,7 +489,26 @@ export class TerrainTestUI {
 
                 // Get height from heightmap
                 const idx = hz * gridSize + hx;
-                const height = heightValues[idx] * 20; // Scale height for visualization
+                const height = heightValues[idx] * 30; // Scale height for better visualization
+
+                // Apply height
+                positions[i + 1] = height;
+            }
+        } else if (heightmapData.data) {
+            const data = heightmapData.data;
+            const width = heightmapData.width;
+
+            for (let i = 0; i < positions.length; i += 3) {
+                const x = Math.floor((i / 3) % 64);
+                const z = Math.floor((i / 3) / 64);
+
+                // Map to heightmap coordinates
+                const hx = Math.floor((x / 63) * (width - 1));
+                const hz = Math.floor((z / 63) * (width - 1));
+
+                // Get height from heightmap image data
+                const idx = (hz * width + hx) * 4;
+                const height = (data[idx] / 255) * 30; // Scale height for better visualization
 
                 // Apply height
                 positions[i + 1] = height;
@@ -505,30 +519,110 @@ export class TerrainTestUI {
         geometry.attributes.position.needsUpdate = true;
         geometry.computeVertexNormals();
 
-        // Create material based on biome
-        let color = new THREE.Color(0x567d46); // Default green
+        // Create a colorful material based on height
+        const material = new THREE.MeshStandardMaterial({
+            vertexColors: true
+        });
 
-        if (heightmapData.biome) {
-            switch(heightmapData.biome) {
-                case 'ocean': color = new THREE.Color(0x0077be); break;
-                case 'beach': color = new THREE.Color(0xc2b280); break;
-                case 'plains': color = new THREE.Color(0x567d46); break;
-                case 'forest': color = new THREE.Color(0x228b22); break;
-                case 'hills': color = new THREE.Color(0x8b4513); break;
-                case 'mountains': color = new THREE.Color(0x808080); break;
-                case 'snow': color = new THREE.Color(0xfffafa); break;
+        // Add vertex colors based on height and biome
+        const colors = new Float32Array(positions.length);
+        for (let i = 0; i < positions.length; i += 3) {
+            const normalizedHeight = positions[i + 1] / 30; // 30 is the max height we set
+
+            // Get color based on height and biome
+            let r, g, b;
+
+            if (heightmapData.biome === 'ocean') {
+                if (normalizedHeight < 0.1) {
+                    r = 0.0; g = 0.1; b = 0.5; // Deep water
+                } else if (normalizedHeight < 0.2) {
+                    r = 0.0; g = 0.3; b = 0.7; // Shallow water
+                } else {
+                    r = 0.8; g = 0.7; b = 0.4; // Sand
+                }
+            } else if (heightmapData.biome === 'beach') {
+                if (normalizedHeight < 0.1) {
+                    r = 0.0; g = 0.3; b = 0.7; // Shallow water
+                } else if (normalizedHeight < 0.4) {
+                    r = 0.8; g = 0.7; b = 0.4; // Sand
+                } else {
+                    r = 0.7; g = 0.7; b = 0.5; // Light sand/soil
+                }
+            } else if (heightmapData.biome === 'plains') {
+                if (normalizedHeight < 0.2) {
+                    r = 0.3; g = 0.5; b = 0.2; // Dark grass
+                } else if (normalizedHeight < 0.6) {
+                    r = 0.4; g = 0.6; b = 0.3; // Medium grass
+                } else {
+                    r = 0.6; g = 0.7; b = 0.4; // Light grass/dry grass
+                }
+            } else if (heightmapData.biome === 'forest') {
+                if (normalizedHeight < 0.3) {
+                    r = 0.2; g = 0.4; b = 0.2; // Dark forest
+                } else if (normalizedHeight < 0.7) {
+                    r = 0.3; g = 0.5; b = 0.3; // Medium forest
+                } else {
+                    r = 0.4; g = 0.6; b = 0.3; // Light forest/clearing
+                }
+            } else if (heightmapData.biome === 'hills') {
+                if (normalizedHeight < 0.3) {
+                    r = 0.4; g = 0.5; b = 0.3; // Grassy hills
+                } else if (normalizedHeight < 0.7) {
+                    r = 0.5; g = 0.5; b = 0.4; // Rocky hills
+                } else {
+                    r = 0.6; g = 0.6; b = 0.5; // High hills/bare rock
+                }
+            } else if (heightmapData.biome === 'mountains') {
+                if (normalizedHeight < 0.3) {
+                    r = 0.4; g = 0.4; b = 0.3; // Mountain base
+                } else if (normalizedHeight < 0.7) {
+                    r = 0.5; g = 0.5; b = 0.5; // Rocky mountain
+                } else {
+                    r = 0.8; g = 0.8; b = 0.8; // Snow-capped peaks
+                }
+            } else if (heightmapData.biome === 'snow') {
+                if (normalizedHeight < 0.2) {
+                    r = 0.7; g = 0.7; b = 0.8; // Light snow
+                } else if (normalizedHeight < 0.6) {
+                    r = 0.8; g = 0.8; b = 0.9; // Medium snow
+                } else {
+                    r = 0.9; g = 0.9; b = 1.0; // Deep snow
+                }
+            } else {
+                // Default color ramp (green to brown to white)
+                if (normalizedHeight < 0.3) {
+                    r = 0.2; g = 0.6; b = 0.1; // Green for low areas
+                } else if (normalizedHeight < 0.7) {
+                    r = 0.5; g = 0.4; b = 0.3; // Brown for mid areas
+                } else {
+                    r = 0.8; g = 0.8; b = 0.8; // White/gray for high areas
+                }
             }
+
+            // Set the vertex color
+            colors[i] = r;
+            colors[i + 1] = g;
+            colors[i + 2] = b;
         }
 
-        const material = new THREE.MeshStandardMaterial({
-            color: color,
-            flatShading: false
-        });
+        // Add color attribute to geometry
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
         // Create the mesh
         this.testChunkMesh = new THREE.Mesh(geometry, material);
         this.testChunkMesh.receiveShadow = true;
         this.scene.add(this.testChunkMesh);
+
+        // Add a wireframe overlay for better visualization
+        const wireframe = new THREE.LineSegments(
+            new THREE.WireframeGeometry(geometry),
+            new THREE.LineBasicMaterial({
+                color: 0x222222,
+                transparent: true,
+                opacity: 0.15
+            })
+        );
+        this.testChunkMesh.add(wireframe);
 
         // Reset the camera view
         this.camera.position.set(50, 50, 50);
