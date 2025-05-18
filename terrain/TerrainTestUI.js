@@ -391,6 +391,116 @@ export class TerrainTestUI {
         }
     }
 
+    createMockNeighbors() {
+        // Create mock neighboring chunks based on the UI selections
+        const neighbors = {};
+        
+        // Get neighbor biome selections
+        const directions = ['north', 'south', 'east', 'west'];
+        
+        for (const direction of directions) {
+            const biomeSelect = document.getElementById(`${direction}-biome`);
+            if (!biomeSelect) continue;
+            
+            let biomeName = biomeSelect.value;
+            
+            // If "same as primary" is selected, use the primary biome
+            if (biomeName === 'same') {
+                biomeName = this.testParams.biome;
+            }
+            
+            // Create a mock heightmap data with the selected biome
+            neighbors[direction] = {
+                chunkX: direction === 'east' ? this.currentTestChunk.x + 1 : 
+                        direction === 'west' ? this.currentTestChunk.x - 1 : 
+                        this.currentTestChunk.x,
+                chunkZ: direction === 'south' ? this.currentTestChunk.z + 1 : 
+                        direction === 'north' ? this.currentTestChunk.z - 1 : 
+                        this.currentTestChunk.z,
+                heightmapData: {
+                    biome: biomeName,
+                    features: [],  // No specific features for mock neighbors
+                    heightValues: null  // No actual height data for mock neighbors
+                }
+            };
+        }
+        
+        return neighbors;
+    }
+
+    displayHeightmap(heightmapData) {
+        // Display the heightmap on the canvas
+        if (!heightmapData) {
+            this.heightmapContext.clearRect(0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
+            return;
+        }
+        
+        // Check if we have image data
+        if (heightmapData.data) {
+            // Create a temporary canvas to resize the image if needed
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = heightmapData.width;
+            tempCanvas.height = heightmapData.height;
+            const tempContext = tempCanvas.getContext('2d');
+            
+            // Create ImageData object and put it on the temporary canvas
+            const imageData = new ImageData(
+                heightmapData.data, 
+                heightmapData.width, 
+                heightmapData.height
+            );
+            tempContext.putImageData(imageData, 0, 0);
+            
+            // Clear the main canvas
+            this.heightmapContext.clearRect(0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
+            
+            // Draw the image on the main canvas, resizing if necessary
+            this.heightmapContext.drawImage(
+                tempCanvas, 
+                0, 0, tempCanvas.width, tempCanvas.height,
+                0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height
+            );
+        } else if (heightmapData.heightValues) {
+            // Visualize height values as grayscale
+            const gridSize = Math.sqrt(heightmapData.heightValues.length);
+            
+            // Create a grayscale image from the height values
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = gridSize;
+            tempCanvas.height = gridSize;
+            const tempContext = tempCanvas.getContext('2d');
+            
+            const imageData = tempContext.createImageData(gridSize, gridSize);
+            
+            for (let z = 0; z < gridSize; z++) {
+                for (let x = 0; x < gridSize; x++) {
+                    const idx = (z * gridSize + x);
+                    const pixelIdx = idx * 4;
+                    
+                    // Convert height to grayscale (0-255)
+                    const grayscale = Math.floor(heightmapData.heightValues[idx] * 255);
+                    
+                    imageData.data[pixelIdx] = grayscale;
+                    imageData.data[pixelIdx + 1] = grayscale;
+                    imageData.data[pixelIdx + 2] = grayscale;
+                    imageData.data[pixelIdx + 3] = 255; // Alpha
+                }
+            }
+            
+            tempContext.putImageData(imageData, 0, 0);
+            
+            // Clear the viewer canvas
+            this.heightmapContext.clearRect(0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
+            
+            // Draw the image on the viewer canvas, resizing if necessary
+            this.heightmapContext.drawImage(
+                tempCanvas, 
+                0, 0, tempCanvas.width, tempCanvas.height,
+                0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height
+            );
+        }
+    }
+
     displayAnalysis(heightmapData) {
         if (!heightmapData) {
             this.analysisOutput.textContent = "No terrain data generated.";
