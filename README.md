@@ -1,0 +1,3 @@
+There is no code to update. The file is empty, and the plan provided is a detailed description of a game concept, features, and technical details, but it does not include any code. 
+
+If you'd like to start implementing the game based on the provided plan, I can help with writing the code. However, please let me know what programming language and technologies (e.g., Three.js) you'd like to use, and what specific part of the game you'd like to start with.

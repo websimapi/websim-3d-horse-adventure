@@ -1,0 +1,571 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+export class TerrainTestUI {
+    constructor(terrainManager) {
+        this.terrainManager = terrainManager;
+        this.container = null;
+        this.scene = new THREE.Scene();
+        this.camera = null;
+        this.renderer = null;
+        this.controls = null;
+        this.isActive = false;
+        this.currentTestChunk = { x: 0, z: 0 };
+        this.testChunkMesh = null;
+
+        // UI elements
+        this.heightmapImage = null;
+        this.heightmapCanvas = null;
+        this.heightmapContext = null;
+        this.analysisOutput = null;
+
+        // Test parameters
+        this.testParams = {
+            biome: 'plains',
+            neighborBiomes: {
+                north: 'plains',
+                south: 'plains',
+                east: 'plains',
+                west: 'plains'
+            },
+            features: [],
+            noiseScale: 100,
+            useAI: true
+        };
+    }
+
+    initialize() {
+        // Create the UI container
+        this.container = document.createElement('div');
+        this.container.id = 'terrain-test-ui';
+        this.container.style.display = 'none';
+        document.body.appendChild(this.container);
+
+        // Create UI layout
+        this.container.innerHTML = `
+            <div class="test-ui-header">
+                <h3>Terrain Generation Test</h3>
+                <button id="close-test-ui">u00d7</button>
+            </div>
+
+            <div class="test-ui-columns">
+                <div class="test-ui-column">
+                    <div class="test-ui-section">
+                        <h4>Parameters</h4>
+                        <div class="test-ui-control">
+                            <label for="test-biome">Primary Biome:</label>
+                            <select id="test-biome">
+                                <option value="ocean">Ocean</option>
+                                <option value="beach">Beach</option>
+                                <option value="plains" selected>Plains</option>
+                                <option value="forest">Forest</option>
+                                <option value="hills">Hills</option>
+                                <option value="mountains">Mountains</option>
+                                <option value="snow">Snow</option>
+                            </select>
+                        </div>
+
+                        <div class="test-ui-control">
+                            <label>Neighbor Biomes:</label>
+                            <div class="neighbor-biomes">
+                                <div>
+                                    <select id="north-biome">
+                                        <option value="same">Same as primary</option>
+                                        <option value="ocean">Ocean</option>
+                                        <option value="beach">Beach</option>
+                                        <option value="plains">Plains</option>
+                                        <option value="forest">Forest</option>
+                                        <option value="hills">Hills</option>
+                                        <option value="mountains">Mountains</option>
+                                        <option value="snow">Snow</option>
+                                    </select>
+                                    <label for="north-biome">North</label>
+                                </div>
+                                <div>
+                                    <select id="west-biome">
+                                        <option value="same">Same as primary</option>
+                                        <option value="ocean">Ocean</option>
+                                        <option value="beach">Beach</option>
+                                        <option value="plains">Plains</option>
+                                        <option value="forest">Forest</option>
+                                        <option value="hills">Hills</option>
+                                        <option value="mountains">Mountains</option>
+                                        <option value="snow">Snow</option>
+                                    </select>
+                                    <label for="west-biome">West</label>
+                                </div>
+                                <div>
+                                    <select id="east-biome">
+                                        <option value="same">Same as primary</option>
+                                        <option value="ocean">Ocean</option>
+                                        <option value="beach">Beach</option>
+                                        <option value="plains">Plains</option>
+                                        <option value="forest">Forest</option>
+                                        <option value="hills">Hills</option>
+                                        <option value="mountains">Mountains</option>
+                                        <option value="snow">Snow</option>
+                                    </select>
+                                    <label for="east-biome">East</label>
+                                </div>
+                                <div>
+                                    <select id="south-biome">
+                                        <option value="same">Same as primary</option>
+                                        <option value="ocean">Ocean</option>
+                                        <option value="beach">Beach</option>
+                                        <option value="plains">Plains</option>
+                                        <option value="forest">Forest</option>
+                                        <option value="hills">Hills</option>
+                                        <option value="mountains">Mountains</option>
+                                        <option value="snow">Snow</option>
+                                    </select>
+                                    <label for="south-biome">South</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="test-ui-control">
+                            <label for="test-noise-scale">Noise Scale:</label>
+                            <input type="range" id="test-noise-scale" min="50" max="200" value="100">
+                            <span id="noise-scale-value">100</span>
+                        </div>
+
+                        <div class="test-ui-control">
+                            <label for="test-use-ai">Use AI Generation:</label>
+                            <input type="checkbox" id="test-use-ai" checked>
+                        </div>
+
+                        <div class="test-ui-control">
+                            <label>Feature Tags:</label>
+                            <div class="feature-tags">
+                                <label><input type="checkbox" class="feature-tag" value="mountain"> Mountains</label>
+                                <label><input type="checkbox" class="feature-tag" value="hill"> Hills</label>
+                                <label><input type="checkbox" class="feature-tag" value="valley"> Valleys</label>
+                                <label><input type="checkbox" class="feature-tag" value="river"> Rivers</label>
+                                <label><input type="checkbox" class="feature-tag" value="lake"> Lakes</label>
+                                <label><input type="checkbox" class="feature-tag" value="plateau"> Plateaus</label>
+                                <label><input type="checkbox" class="feature-tag" value="cliff"> Cliffs</label>
+                            </div>
+                        </div>
+
+                        <button id="generate-test-chunk">Generate Terrain</button>
+                    </div>
+
+                    <div class="test-ui-section">
+                        <h4>Terrain Analysis</h4>
+                        <div id="test-analysis" class="analysis-output">No terrain analyzed yet.</div>
+                    </div>
+                </div>
+
+                <div class="test-ui-column">
+                    <div class="test-ui-section">
+                        <h4>Heightmap Viewer</h4>
+                        <div class="heightmap-viewer">
+                            <canvas id="test-heightmap-canvas" width="256" height="256"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="test-ui-section">
+                        <h4>3D Preview</h4>
+                        <div id="test-3d-viewer" class="preview-3d"></div>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        // Add close button handler
+        document.getElementById('close-test-ui').addEventListener('click', () => {
+            this.hide();
+        });
+
+        // Set up parameter event listeners
+        this.setupEventListeners();
+
+        // Set up the 3D preview
+        this.setup3DPreview();
+
+        // Set up heightmap canvas
+        this.heightmapCanvas = document.getElementById('test-heightmap-canvas');
+        this.heightmapContext = this.heightmapCanvas.getContext('2d');
+
+        // Store reference to analysis output
+        this.analysisOutput = document.getElementById('test-analysis');
+
+        // Add toggle button to main UI
+        const toggleButton = document.createElement('button');
+        toggleButton.id = 'terrain-test-toggle';
+        toggleButton.textContent = 'Terrain Test';
+        toggleButton.addEventListener('click', () => {
+            this.toggle();
+        });
+        document.body.appendChild(toggleButton);
+    }
+
+    setupEventListeners() {
+        // Biome selection
+        document.getElementById('test-biome').addEventListener('change', (e) => {
+            this.testParams.biome = e.target.value;
+        });
+
+        // Neighbor biomes
+        document.getElementById('north-biome').addEventListener('change', (e) => {
+            this.testParams.neighborBiomes.north = e.target.value === 'same' ? this.testParams.biome : e.target.value;
+        });
+        document.getElementById('south-biome').addEventListener('change', (e) => {
+            this.testParams.neighborBiomes.south = e.target.value === 'same' ? this.testParams.biome : e.target.value;
+        });
+        document.getElementById('east-biome').addEventListener('change', (e) => {
+            this.testParams.neighborBiomes.east = e.target.value === 'same' ? this.testParams.biome : e.target.value;
+        });
+        document.getElementById('west-biome').addEventListener('change', (e) => {
+            this.testParams.neighborBiomes.west = e.target.value === 'same' ? this.testParams.biome : e.target.value;
+        });
+
+        // Noise scale
+        document.getElementById('test-noise-scale').addEventListener('input', (e) => {
+            this.testParams.noiseScale = parseInt(e.target.value);
+            document.getElementById('noise-scale-value').textContent = this.testParams.noiseScale;
+        });
+
+        // Use AI generation
+        document.getElementById('test-use-ai').addEventListener('change', (e) => {
+            this.testParams.useAI = e.target.checked;
+        });
+
+        // Feature tags
+        const featureTags = document.querySelectorAll('.feature-tag');
+        featureTags.forEach(tag => {
+            tag.addEventListener('change', () => {
+                this.updateFeatureTags();
+            });
+        });
+
+        // Generate button
+        document.getElementById('generate-test-chunk').addEventListener('click', () => {
+            this.generateTestChunk();
+        });
+    }
+
+    updateFeatureTags() {
+        const selectedFeatures = [];
+        const featureTags = document.querySelectorAll('.feature-tag:checked');
+        featureTags.forEach(tag => {
+            selectedFeatures.push(tag.value);
+        });
+        this.testParams.features = selectedFeatures;
+    }
+
+    setup3DPreview() {
+        // Create a small 3D preview of the terrain
+        const container = document.getElementById('test-3d-viewer');
+
+        // Set up renderer
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.setSize(container.clientWidth, container.clientHeight);
+        this.renderer.shadowMap.enabled = true;
+        container.appendChild(this.renderer.domElement);
+
+        // Set up camera
+        this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+        this.camera.position.set(50, 50, 50);
+        this.camera.lookAt(new THREE.Vector3(0, 0, 0));
+
+        // Set up orbit controls
+        this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+        this.controls.enableDamping = true;
+        this.controls.dampingFactor = 0.05;
+        this.controls.screenSpacePanning = false;
+        this.controls.maxPolarAngle = Math.PI / 2.2;
+
+        // Add lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        this.scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+        directionalLight.position.set(50, 100, 50);
+        directionalLight.castShadow = true;
+        this.scene.add(directionalLight);
+
+        // Add a grid for reference
+        const gridHelper = new THREE.GridHelper(100, 10);
+        this.scene.add(gridHelper);
+
+        // Start animation loop
+        this.animate();
+    }
+
+    animate() {
+        if (!this.isActive) {
+            requestAnimationFrame(this.animate.bind(this));
+            return;
+        }
+
+        requestAnimationFrame(this.animate.bind(this));
+
+        // Update controls
+        this.controls.update();
+
+        // Render the scene
+        this.renderer.render(this.scene, this.camera);
+    }
+
+    async generateTestChunk() {
+        try {
+            // Save original terrain manager settings
+            const originalUseAI = this.terrainManager.useAIHeightmaps;
+            const originalScale = this.terrainManager.terrainScale;
+
+            // Apply test settings
+            this.terrainManager.useAIHeightmaps = this.testParams.useAI;
+            this.terrainManager.terrainScale = this.testParams.noiseScale;
+
+            // Create mock neighboring chunks with the selected biomes
+            const neighboringChunks = this.createMockNeighbors();
+
+            // Generate heightmap data
+            const heightmapData = await this.terrainManager.generateHeightmapForChunk(
+                this.currentTestChunk.x,
+                this.currentTestChunk.z,
+                neighboringChunks
+            );
+
+            // Restore original settings
+            this.terrainManager.useAIHeightmaps = originalUseAI;
+            this.terrainManager.terrainScale = originalScale;
+
+            // Display the heightmap
+            this.displayHeightmap(heightmapData);
+
+            // Display analysis
+            this.displayAnalysis(heightmapData);
+
+            // Update 3D preview
+            this.update3DPreview(heightmapData);
+
+        } catch (error) {
+            console.error("Error generating test chunk:", error);
+            this.analysisOutput.textContent = "Error generating terrain: " + error.message;
+        }
+    }
+
+    createMockNeighbors() {
+        const neighboringChunks = {};
+
+        // Create mock neighbors with the selected biomes
+        const directions = [
+            { name: 'north', dx: 0, dz: -1 },
+            { name: 'south', dx: 0, dz: 1 },
+            { name: 'east', dx: 1, dz: 0 },
+            { name: 'west', dx: -1, dz: 0 }
+        ];
+
+        for (const direction of directions) {
+            const dirName = direction.name;
+            const biome = this.testParams.neighborBiomes[dirName];
+
+            neighboringChunks[dirName] = {
+                chunkX: this.currentTestChunk.x + direction.dx,
+                chunkZ: this.currentTestChunk.z + direction.dz,
+                heightmapData: {
+                    biome: biome,
+                    features: []
+                }
+            };
+        }
+
+        return neighboringChunks;
+    }
+
+    displayHeightmap(heightmapData) {
+        // Clear the canvas
+        this.heightmapContext.clearRect(0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
+
+        if (!heightmapData) {
+            return;
+        }
+
+        // If we have image data
+        if (heightmapData.data) {
+            // Create a temporary canvas to handle the data
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = heightmapData.width;
+            tempCanvas.height = heightmapData.height;
+            const tempContext = tempCanvas.getContext('2d');
+
+            // Put the image data
+            tempContext.putImageData(heightmapData, 0, 0);
+
+            // Draw the image on our canvas, scaling it to fit
+            this.heightmapContext.drawImage(tempCanvas, 0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
+        } else if (heightmapData.heightValues) {
+            // Visualize height values
+            const heightValues = heightmapData.heightValues;
+            const gridSize = Math.sqrt(heightValues.length);
+
+            // Create a grayscale image from the height values
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = gridSize;
+            tempCanvas.height = gridSize;
+            const tempContext = tempCanvas.getContext('2d');
+
+            const imageData = tempContext.createImageData(gridSize, gridSize);
+
+            for (let z = 0; z < gridSize; z++) {
+                for (let x = 0; x < gridSize; x++) {
+                    const idx = (z * gridSize + x);
+                    const pixelIdx = idx * 4;
+
+                    // Convert height to grayscale (0-255)
+                    const grayscale = Math.floor(heightValues[idx] * 255);
+
+                    imageData.data[pixelIdx] = grayscale;
+                    imageData.data[pixelIdx + 1] = grayscale;
+                    imageData.data[pixelIdx + 2] = grayscale;
+                    imageData.data[pixelIdx + 3] = 255; // Alpha
+                }
+            }
+
+            tempContext.putImageData(imageData, 0, 0);
+
+            // Draw the image on our canvas, scaling it to fit
+            this.heightmapContext.drawImage(tempCanvas, 0, 0, this.heightmapCanvas.width, this.heightmapCanvas.height);
+        }
+    }
+
+    displayAnalysis(heightmapData) {
+        if (!heightmapData) {
+            this.analysisOutput.textContent = "No terrain data generated.";
+            return;
+        }
+
+        let analysisText = "";
+
+        analysisText += `Biome: ${heightmapData.biome || 'Unknown'}\n`;
+
+        if (heightmapData.features && heightmapData.features.length > 0) {
+            analysisText += `Features: ${heightmapData.features.join(', ')}\n`;
+        } else {
+            analysisText += "Features: None\n";
+        }
+
+        if (heightmapData.analysisText) {
+            analysisText += "\nAnalysis:\n" + heightmapData.analysisText;
+        } else if (heightmapData.predictionText) {
+            analysisText += "\nPrediction:\n" + heightmapData.predictionText;
+        }
+
+        this.analysisOutput.textContent = analysisText;
+    }
+
+    update3DPreview(heightmapData) {
+        // Remove existing terrain mesh if any
+        if (this.testChunkMesh) {
+            this.scene.remove(this.testChunkMesh);
+            this.testChunkMesh.geometry.dispose();
+            this.testChunkMesh = null;
+        }
+
+        if (!heightmapData) return;
+
+        // Create a new terrain mesh
+        const geometry = new THREE.PlaneGeometry(
+            64, // width
+            64, // height
+            63, // widthSegments
+            63  // heightSegments
+        );
+
+        // Rotate to make it horizontal
+        geometry.rotateX(-Math.PI / 2);
+
+        // Apply heights from heightmap data
+        const positions = geometry.attributes.position.array;
+
+        if (heightmapData.heightValues) {
+            const heightValues = heightmapData.heightValues;
+            const gridSize = Math.sqrt(heightValues.length);
+
+            for (let i = 0; i < positions.length; i += 3) {
+                const x = Math.floor((i / 3) % 64);
+                const z = Math.floor((i / 3) / 64);
+
+                // Map to heightmap coordinates
+                const hx = Math.floor((x / 63) * (gridSize - 1));
+                const hz = Math.floor((z / 63) * (gridSize - 1));
+
+                // Get height from heightmap
+                const idx = hz * gridSize + hx;
+                const height = heightValues[idx] * 20; // Scale height for visualization
+
+                // Apply height
+                positions[i + 1] = height;
+            }
+        }
+
+        // Update geometry
+        geometry.attributes.position.needsUpdate = true;
+        geometry.computeVertexNormals();
+
+        // Create material based on biome
+        let color = new THREE.Color(0x567d46); // Default green
+
+        if (heightmapData.biome) {
+            switch(heightmapData.biome) {
+                case 'ocean': color = new THREE.Color(0x0077be); break;
+                case 'beach': color = new THREE.Color(0xc2b280); break;
+                case 'plains': color = new THREE.Color(0x567d46); break;
+                case 'forest': color = new THREE.Color(0x228b22); break;
+                case 'hills': color = new THREE.Color(0x8b4513); break;
+                case 'mountains': color = new THREE.Color(0x808080); break;
+                case 'snow': color = new THREE.Color(0xfffafa); break;
+            }
+        }
+
+        const material = new THREE.MeshStandardMaterial({
+            color: color,
+            flatShading: false
+        });
+
+        // Create the mesh
+        this.testChunkMesh = new THREE.Mesh(geometry, material);
+        this.testChunkMesh.receiveShadow = true;
+        this.scene.add(this.testChunkMesh);
+
+        // Reset the camera view
+        this.camera.position.set(50, 50, 50);
+        this.camera.lookAt(new THREE.Vector3(0, 0, 0));
+        this.controls.update();
+    }
+
+    show() {
+        this.container.style.display = 'block';
+        this.isActive = true;
+
+        // Resize the 3D viewer
+        this.resizePreview();
+    }
+
+    hide() {
+        this.container.style.display = 'none';
+        this.isActive = false;
+    }
+
+    toggle() {
+        if (this.isActive) {
+            this.hide();
+        } else {
+            this.show();
+        }
+    }
+
+    resizePreview() {
+        const container = document.getElementById('test-3d-viewer');
+        if (!container || !this.renderer || !this.camera) return;
+
+        // Resize renderer
+        this.renderer.setSize(container.clientWidth, container.clientHeight);
+
+        // Update camera aspect ratio
+        this.camera.aspect = container.clientWidth / container.clientHeight;
+        this.camera.updateProjectionMatrix();
+    }
+}
